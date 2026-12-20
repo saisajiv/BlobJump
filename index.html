@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Blob Jump — bounce the slime, grab the stars</title>
+<meta name="description" content="Blob Jump: a bouncy slime platform game. Jump higher, grab stars, dodge spikes, beat your best height.">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0b1026">
+<meta property="og:title" content="Blob Jump">
+<meta property="og:description" content="Bounce the slime, grab the stars, beat your best height!">
+<meta property="og:image" content="https://saisajiv.github.io/BlobJump/logo.png">
+<meta property="og:url" content="https://saisajiv.github.io/BlobJump/">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0b1026;color:#fff;min-height:100vh;display:flex;flex-direction:column;align-items:center;overflow:hidden}
+header{width:min(480px,100vw);padding:14px 16px 8px;display:flex;align-items:center;gap:10px}
+.logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(145deg,#22e07a,#0ea5e9);display:grid;place-items:center;font-size:26px}
+h1{font-size:24px;margin:0}
+.sub{opacity:.75;font-size:13px}
+.hud{width:min(480px,100vw);display:flex;gap:8px;padding:6px 16px}
+.pill{flex:1;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 10px;text-align:center}
+.pill b{display:block;font-size:19px}
+.pill span{font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:.08em}
+#wrap{position:relative;width:min(480px,100vw);flex:1;min-height:420px}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(5,8,25,.55);z-index:5}
+.card{background:rgba(16,22,52,.94);border:1px solid rgba(255,255,255,.16);border-radius:22px;padding:24px;text-align:center;width:min(340px,88vw);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card h2{margin:0 0 8px;font-size:28px}
+.card p{opacity:.85;line-height:1.45;margin:6px 0}
+button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:13px 26px;background:linear-gradient(135deg,#22e07a,#0ea5e9);color:#04140c;cursor:pointer;font-size:17px;margin-top:12px}
+button:active{transform:scale(.97)}
+.controls{width:min(480px,100vw);display:flex;gap:10px;padding:10px 16px 18px}
+.controls button{flex:1;margin:0;padding:16px;font-size:22px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.18)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="logo">🟢</div><div><h1>Blob Jump</h1><div class="sub">Bounce the slime · grab stars · dodge spikes</div></div></header>
+<div class="hud">
+<div class="pill"><b id="height">0m</b><span>Height</span></div>
+<div class="pill"><b id="stars">⭐ 0</b><span>Stars</span></div>
+<div class="pill"><b id="best">0m</b><span>Best</span></div>
+</div>
+<div id="wrap">
+<canvas id="game"></canvas>
+<div id="overlay"><div class="card">
+<h2 id="ovTitle">Blob Jump 🟢</h2>
+<p id="ovText">Move with the ◀ ▶ buttons, arrow keys, or drag on the screen. Land on platforms to bounce higher. Gold platforms are super springs. Red spikes end the run!</p>
+<button id="playBtn">▶ Play</button>
+</div></div>
+</div>
+<div class="controls">
+<button id="leftBtn" aria-label="Move left">◀</button>
+<button id="rightBtn" aria-label="Move right">▶</button>
+</div>
+<script>
+const cv=document.getElementById('game'),ctx=cv.getContext('2d'),wrap=document.getElementById('wrap');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=wrap.clientWidth;H=wrap.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+const $=id=>document.getElementById(id);
+let best=+localStorage.getItem('blobjump.best')||0;$('best').textContent=best+'m';
+let state='menu',blob,platforms,starsArr,cameraY,score,starCount,keys={},touchX=null,particles=[];
+const GRAV=0.45,BOUNCE=-13.5;
+function reset(){
+blob={x:W/2,y:H-120,vx:0,vy:BOUNCE,r:22,squash:0};
+platforms=[{x:W/2-60,y:H-70,w:120,type:'normal'}];
+starsArr=[];cameraY=0;score=0;starCount=0;particles=[];
+let y=H-170;
+while(y>-H){addPlatform(y);y-=95+Math.random()*45}
+updateHud();
+}
+function addPlatform(y){
+const w=74+Math.random()*46,x=Math.random()*(W-w);
+const roll=Math.random();
+const type=roll<0.12?'spring':(roll<0.24?'moving':'normal');
+platforms.push({x:x,y:y,w:w,type:type,phase:Math.random()*6.28});
+if(Math.random()<0.4)starsArr.push({x:x+w/2,y:y-34,taken:false,phase:Math.random()*6.28});
+if(Math.random()<0.14&&y<-400)platforms.push({x:Math.random()*(W-70),y:y-48,w:70,type:'spike',phase:0});
+}
+function updateHud(){$('height').textContent=score+'m';$('stars').textContent='⭐ '+starCount;$('best').textContent=best+'m'}
+function burst(x,y,color){for(let i=0;i<14;i++)particles.push({x:x,y:y,vx:(Math.random()-.5)*6,vy:(Math.random()-.7)*6,life:1,color:color})}
+function step(){
+if(state!=='playing')return;
+const speed=5.2;
+if(keys.left)blob.vx=-speed;else if(keys.right)blob.vx=speed;
+else if(touchX!==null){const dx=touchX-blob.x;blob.vx=Math.max(-speed,Math.min(speed,dx*0.12))}
+else blob.vx*=0.8;
+blob.x+=blob.vx;
+if(blob.x<-blob.r)blob.x=W+blob.r;if(blob.x>W+blob.r)blob.x=-blob.r;
+blob.vy+=GRAV;blob.y+=blob.vy;blob.squash*=0.82;
+const line=H*0.38;
+if(blob.y<line){const dy=line-blob.y;blob.y=line;cameraY+=dy;
+platforms.forEach(p=>p.y+=dy);starsArr.forEach(s=>s.y+=dy);particles.forEach(p=>p.y+=dy);
+score=Math.max(score,Math.floor(cameraY/28));updateHud();}
+for(const p of platforms){
+if(p.type==='moving'){p.x+=Math.sin(Date.now()/700+p.phase)*1.6;p.x=Math.max(0,Math.min(W-p.w,p.x))}
+if(blob.vy>0&&blob.x>p.x-6&&blob.x<p.x+p.w+6){
+const feet=blob.y+blob.r;
+if(feet>=p.y&&feet<=p.y+18){
+if(p.type==='spike'){gameOver('Ouch — spikes! 🌵');return}
+blob.vy=p.type==='spring'?BOUNCE*1.55:BOUNCE;blob.y=p.y-blob.r;blob.squash=1;
+burst(blob.x,p.y,p.type==='spring'?'#ffd23f':'#22e07a');
+if(p.type==='spring')beep(880);
+}}}
+for(const s of starsArr){
+if(!s.taken&&Math.hypot(blob.x-s.x,blob.y-s.y)<blob.r+16){s.taken=true;starCount++;score+=5;burst(s.x,s.y,'#ffd23f');beep(1320);updateHud()}}
+platforms=platforms.filter(p=>p.y<H+60);starsArr=starsArr.filter(s=>!s.taken&&s.y<H+60);
+let topY=Math.min.apply(null,platforms.map(p=>p.y));
+while(topY>-80){topY-=95+Math.random()*45;addPlatform(topY)}
+if(blob.y-blob.r>H+40)gameOver('You fell! 🕳️');
+}
+let AC=null;
+function beep(f){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(.12,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+.18);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+.2)}catch(e){}}
+function gameOver(title){
+state='over';beep(220);
+const isBest=score>best;
+if(isBest){best=score;localStorage.setItem('blobjump.best',best)}
+updateHud();
+$('ovTitle').textContent=title;
+$('ovText').innerHTML='Height <b>'+score+'m</b> · Stars ⭐ '+starCount+'<br>Best: <b>'+best+'m</b>'+(isBest&&score>0?'<br>🏆 New best!':'');
+$('playBtn').textContent='↻ Play again';
+$('overlay').classList.remove('hidden');
+}
+function draw(){
+const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#141b45');g.addColorStop(1,'#0b1026');
+ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ctx.fillStyle='rgba(255,255,255,.55)';
+for(let i=0;i<46;i++){const x=(i*97)%W,y=((i*173)+(cameraY*0.25))%H;ctx.beginPath();ctx.arc(x,y,i%3?1.3:2.2,0,7);ctx.fill()}
+for(const p of platforms){
+if(p.type==='spike'){
+ctx.fillStyle='#ff4d5e';
+for(let x=p.x;x<p.x+p.w-8;x+=14){ctx.beginPath();ctx.moveTo(x,p.y+12);ctx.lineTo(x+7,p.y-8);ctx.lineTo(x+14,p.y+12);ctx.fill()}
+}else{
+const pg=ctx.createLinearGradient(p.x,0,p.x+p.w,0);
+if(p.type==='spring'){pg.addColorStop(0,'#ffd23f');pg.addColorStop(1,'#ff8a1f')}
+else if(p.type==='moving'){pg.addColorStop(0,'#a855f7');pg.addColorStop(1,'#ec4899')}
+else{pg.addColorStop(0,'#22e07a');pg.addColorStop(1,'#0ea5e9')}
+ctx.fillStyle=pg;ctx.beginPath();ctx.roundRect(p.x,p.y,p.w,13,7);ctx.fill();
+ctx.fillStyle='rgba(255,255,255,.35)';ctx.beginPath();ctx.roundRect(p.x+4,p.y+2,p.w-8,4,2);ctx.fill();
+}}
+ctx.font='24px serif';ctx.textAlign='center';
+for(const s of starsArr){const bob=Math.sin(Date.now()/350+s.phase)*4;ctx.fillText('⭐',s.x,s.y+bob)}
+particles=particles.filter(p=>p.life>0);
+for(const p of particles){p.x+=p.vx;p.y+=p.vy;p.vy+=.18;p.life-=.035;ctx.globalAlpha=Math.max(p.life,0);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3.4,0,7);ctx.fill()}
+ctx.globalAlpha=1;
+if(blob){
+const sq=1-blob.squash*0.28,st=1+blob.squash*0.22;
+ctx.save();ctx.translate(blob.x,blob.y);ctx.scale(st,sq);
+const bg=ctx.createRadialGradient(-7,-9,4,0,0,blob.r+4);bg.addColorStop(0,'#8dffb0');bg.addColorStop(1,'#12b76a');
+ctx.fillStyle=bg;ctx.beginPath();ctx.arc(0,0,blob.r,0,7);ctx.fill();
+ctx.fillStyle='#fff';
+ctx.beginPath();ctx.arc(-8,-4,6.4,0,7);ctx.arc(8,-4,6.4,0,7);ctx.fill();
+ctx.fillStyle='#10231a';
+const look=Math.max(-2.4,Math.min(2.4,blob.vx*.45));
+ctx.beginPath();ctx.arc(-8+look,-4,3.1,0,7);ctx.arc(8+look,-4,3.1,0,7);ctx.fill();
+ctx.strokeStyle='#0b3d24';ctx.lineWidth=2.4;ctx.beginPath();ctx.arc(0,4,7,0.15*Math.PI,0.85*Math.PI);ctx.stroke();
+ctx.fillStyle='rgba(255,120,150,.55)';
+ctx.beginPath();ctx.arc(-14,4,4,0,7);ctx.arc(14,4,4,0,7);ctx.fill();
+ctx.restore();
+}
+}
+function loop(){step();draw();requestAnimationFrame(loop)}
+reset();loop();
+$('playBtn').onclick=()=>{reset();state='playing';$('overlay').classList.add('hidden');beep(660)};
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;
+if((e.key===' '||e.key==='Enter')&&state!=='playing')$('playBtn').click()});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false});
+function hold(id,key){const el=$(id);
+const on=e=>{e.preventDefault();keys[key]=true},off=()=>keys[key]=false;
+el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointerleave',off);el.addEventListener('pointercancel',off)}
+hold('leftBtn','left');hold('rightBtn','right');
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();touchX=e.clientX-r.left});
+cv.addEventListener('pointermove',e=>{if(touchX!==null){const r=cv.getBoundingClientRect();touchX=e.clientX-r.left}});
+addEventListener('pointerup',()=>touchX=null);
+</script>
+</body>
+</html>
